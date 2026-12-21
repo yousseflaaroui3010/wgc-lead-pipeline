@@ -5,7 +5,9 @@
 // Consent is now EXPLICIT: the visitor must tick the ebook box, whose label
 // (STRINGS.ebookLabel in success.js) is the consent wording. Any change to
 // that label MUST bump this version string. (Was implied-by-submitting in v2.)
-export const CONSENT_TEXT_VERSION = 'v3-explicit-2026-07-22';
+// v4 (2026-12-21): name and phone join email in the free-guide section, and
+// the label says "email or call me" (never text: there is no SMS consent).
+export const CONSENT_TEXT_VERSION = 'v4-email-or-call-2026-12-21';
 
 // #13 API_BASE: the wgcassetguide.com lead gateway (2026-11-10). It proxies
 // /token and /lead to the n8n webhooks after per-visitor rate limits, token
@@ -74,17 +76,19 @@ export function newSubmissionId() {
 // Canonical payload (estimate-first, 2026-07-22). ip and user_agent are
 // appended server-side by WF-1; the client never self-reports either.
 // submission_id is transit plumbing for the dedupe guard, not a business
-// field. name and phone are no longer collected (kept as empty strings for
-// downstream string-safety). email + consent are present ONLY when the
-// visitor opted in via the ebook checkbox; an estimate-only submission
-// carries no contact info and never dispatches the delivery workflow.
+// field. Contact fields (name, email, phone, lead_type) are present ONLY when
+// the visitor opted in via the free-guide checkbox; otherwise they are empty
+// strings (lead_type null) and an estimate-only submission carries no contact
+// info and never dispatches the delivery workflow.
 export function buildPayload(data, ctx) {
   var optedIn = data.ebook_opt_in === true && !!data.email;
   return {
     submission_id: ctx.submissionId,
-    name: '',
+    name: optedIn ? data.name : '',
     email: optedIn ? data.email : '',
-    phone: '',
+    phone: optedIn ? data.phone : '',
+    // owner | tenant | vendor | other: who they are, for the team's follow-up.
+    lead_type: optedIn ? data.lead_type : null,
     zip: data.zip,
     sqft: data.sqft,
     bedrooms: data.bedrooms == null ? null : data.bedrooms,

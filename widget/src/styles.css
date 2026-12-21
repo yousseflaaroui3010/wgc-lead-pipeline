@@ -426,8 +426,12 @@
 @media (max-width: 767px) {
   .wgc-seg {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
+  }
+  /* "I am a": words, not digits, so two per row on a phone. */
+  .wgc-seg[data-seg="lead_type"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

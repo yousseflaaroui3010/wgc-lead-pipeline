@@ -7,19 +7,12 @@ const ZIP_RE = /^\d{5}$/;
 const BEDROOMS_OPTIONS = ['2', '3', '4', '5+'];
 
 export const RULES = {
-  name: { min: 1, max: 120 },
+  name: { min: 2, max: 120 },
   email: { max: 254 },
   sqft: { min: 300, max: 10000 },
   bedrooms: { options: BEDROOMS_OPTIONS },
 };
 
-// Single "Name" field (v2 merged first+last). Retained as a pure helper;
-// no longer part of validateAll since estimate-first dropped the name field.
-export function validateName(value) {
-  const v = String(value == null ? '' : value).trim();
-  if (v.length < RULES.name.min || v.length > RULES.name.max) return null;
-  return v;
-}
 
 export function validateEmail(value) {
   const v = String(value == null ? '' : value).trim();
@@ -40,6 +33,20 @@ export function normalizePhone(value) {
   if (digits.length === 10) return '+1' + digits;
   if (digits.length === 11 && digits[0] === '1') return '+' + digits;
   return null;
+}
+
+// Free-guide contact (2026-12-21). A name is 2 to 120 characters with at
+// least one letter, and never a link or an address (a common bot payload).
+export const LEAD_TYPES = ['owner', 'tenant', 'vendor', 'other'];
+export function validateName(value) {
+  const v = String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
+  if (v.length < RULES.name.min || v.length > RULES.name.max) return null;
+  if (!/\p{L}/u.test(v) || /[@<>]|https?:|www\./i.test(v)) return null;
+  return v;
+}
+export function validateLeadType(value) {
+  const v = String(value == null ? '' : value).trim().toLowerCase();
+  return LEAD_TYPES.indexOf(v) !== -1 ? v : null;
 }
 
 // Required, exactly 5 numeric digits. Returns the 5-digit string or null.
@@ -70,9 +77,9 @@ export function validateBedrooms(value) {
 // { ok: true, data } or { ok: false, errors: { field: message } }.
 //
 // Estimate-first (2026-07-22): the property fields alone (zip + sqft, beds
-// optional) produce the instant estimate, so NAME and PHONE are no longer
-// collected and are never required. Contact is opt-in: only when the visitor
-// checks the ebook consent box (fields.ebook_opt_in) is EMAIL required. An
+// optional) produce the instant estimate. Contact is opt-in: only when the
+// visitor checks the free-guide consent box (fields.ebook_opt_in) are NAME,
+// EMAIL, PHONE and who they are (LEAD_TYPE) required (2026-12-21). An
 // un-checked submission carries no contact info by design.
 export function validateAll(fields) {
   const errors = {};
@@ -89,10 +96,19 @@ export function validateAll(fields) {
 
   data.ebook_opt_in = fields.ebook_opt_in === true;
   if (data.ebook_opt_in) {
+    data.name = validateName(fields.name);
+    if (data.name === null) errors.name = 'Enter your full name.';
     data.email = validateEmail(fields.email);
     if (data.email === null) errors.email = 'Enter a valid email address.';
+    data.phone = normalizePhone(fields.phone);
+    if (data.phone === null) errors.phone = 'Enter a 10-digit US phone number.';
+    data.lead_type = validateLeadType(fields.lead_type);
+    if (data.lead_type === null) errors.lead_type = 'Choose owner, tenant, vendor or other.';
   } else {
+    data.name = null;
     data.email = null;
+    data.phone = null;
+    data.lead_type = null;
   }
 
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, data };

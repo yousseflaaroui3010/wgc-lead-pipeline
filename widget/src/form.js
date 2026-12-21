@@ -19,18 +19,25 @@ import { createFeatureLayout } from './feature.js';
 
 var MOUNT_ID = 'wgc-analysis';
 var BEDROOM_OPTIONS = ['2', '3', '4', '5+'];
+// Who they are (free-guide section, 2026-12-21): value sent, label shown.
+var ROLE_OPTIONS = [['owner', 'Owner'], ['tenant', 'Tenant'], ['vendor', 'Vendor'], ['other', 'Other']];
 
 // Estimate-first (2026-07-22): the property fields alone drive the instant
 // estimate, so the form asks ONLY for zip + square footage (+ optional
-// bedrooms). No name/email/phone wall. Email is collected later, and only if
-// the visitor ticks the ebook consent box (which reveals FIELDS.email).
+// bedrooms). No name/email/phone wall. Contact is collected only if the
+// visitor ticks the free-guide consent box, which reveals name, email, phone
+// and "I am a" (owner/tenant/vendor/other), all required then (2026-12-21).
 var FIELDS = {
   zip: { name: 'zip', label: 'ZIP code', type: 'text', required: true, autocomplete: 'postal-code', maxlength: 5, inputmode: 'numeric', placeholder: 'e.g. 76052' },
   sqft: { name: 'sqft', label: 'Square footage', type: 'text', required: true, maxlength: 6, inputmode: 'numeric', placeholder: 'approximate is fine' },
   // required:false -> no HTML `required` attr; validateAll makes it required
   // ONLY when consent is checked, and wireConsent toggles aria-required.
   email: { name: 'email', label: 'Email', type: 'email', required: false, autocomplete: 'email', maxlength: 254, placeholder: 'you@email.com' },
+  name: { name: 'name', label: 'Full name', type: 'text', required: false, autocomplete: 'name', maxlength: 120, placeholder: 'First and last name' },
+  phone: { name: 'phone', label: 'Phone', type: 'tel', required: false, autocomplete: 'tel', maxlength: 20, inputmode: 'tel', placeholder: '(817) 555-0142' },
 };
+// The fields the consent box reveals and requires.
+var CONTACT_INPUTS = ['name', 'email', 'phone'];
 
 function fieldHtml(f) {
   return (
@@ -48,23 +55,28 @@ function fieldHtml(f) {
   );
 }
 
-function bedroomsHtml() {
-  var opts = BEDROOM_OPTIONS.map(function (v, i) {
+// A segmented single choice (role="radiogroup"): options are [value, label].
+function segHtml(name, label, options, optional) {
+  var opts = options.map(function (o, i) {
     return (
       '<button type="button" class="wgc-seg-opt" role="radio" aria-checked="false"' +
-      ' data-value="' + escapeHtml(v) + '" tabindex="' + (i === 0 ? '0' : '-1') + '">' +
-      escapeHtml(v) + '</button>'
+      ' data-value="' + escapeHtml(o[0]) + '" tabindex="' + (i === 0 ? '0' : '-1') + '">' +
+      escapeHtml(o[1]) + '</button>'
     );
   }).join('');
   return (
     '<div class="wgc-field">' +
-    '<span class="wgc-label" id="wgc-bedrooms-label">' + escapeHtml(STRINGS.bedroomsLabel) +
-    ' <span class="wgc-optional">' + escapeHtml(STRINGS.optionalSuffix) + '</span></span>' +
-    '<div class="wgc-seg" role="radiogroup" aria-labelledby="wgc-bedrooms-label"' +
-    ' aria-describedby="wgc-err-bedrooms">' + opts + '</div>' +
-    '<span class="wgc-err" id="wgc-err-bedrooms" aria-live="polite"></span>' +
+    '<span class="wgc-label" id="wgc-' + name + '-label">' + escapeHtml(label) +
+    (optional ? ' <span class="wgc-optional">' + escapeHtml(STRINGS.optionalSuffix) + '</span>' : '') + '</span>' +
+    '<div class="wgc-seg" data-seg="' + name + '" role="radiogroup" aria-labelledby="wgc-' + name + '-label"' +
+    ' aria-describedby="wgc-err-' + name + '"' + (optional ? '' : ' aria-required="true"') + '>' + opts + '</div>' +
+    '<span class="wgc-err" id="wgc-err-' + name + '" aria-live="polite"></span>' +
     '</div>'
   );
+}
+
+function bedroomsHtml() {
+  return segHtml('bedrooms', STRINGS.bedroomsLabel, BEDROOM_OPTIONS.map(function (v) { return [v, v]; }), true);
 }
 
 function formHtml(cfg) {
@@ -86,9 +98,11 @@ function formHtml(cfg) {
     ' aria-controls="wgc-ebook-reveal" aria-expanded="false">' +
     '<label for="wgc-ebook">' + escapeHtml(STRINGS.ebookLabel) + '</label>' +
     '</div>' +
-    // Email reveal: hidden until the consent box is checked.
+    // Contact reveal: hidden until the consent box is checked.
     '<div class="wgc-reveal" id="wgc-ebook-reveal" hidden>' +
-    fieldHtml(FIELDS.email) +
+    fieldHtml(FIELDS.name) +
+    '<div class="wgc-row">' + fieldHtml(FIELDS.email) + fieldHtml(FIELDS.phone) + '</div>' +
+    segHtml('lead_type', STRINGS.roleLabel, ROLE_OPTIONS, false) +
     '</div>' +
     // Honeypot (bot defense). Named "fax" on purpose: bots fill plausible
     // fields, but browser autofill profiles do NOT store a fax number —
@@ -153,13 +167,15 @@ function dispatchDelivered(host, cfg, submissionId) {
 
 function showFieldErrors(root, errors) {
   var firstBad = null;
-  ['zip', 'sqft', 'bedrooms', 'email'].forEach(function (name) {
+  ['zip', 'sqft', 'bedrooms', 'name', 'email', 'phone', 'lead_type'].forEach(function (name) {
     var input = root.querySelector('[name="' + name + '"]');
+    var group = root.querySelector('[data-seg="' + name + '"]');
     var err = root.getElementById('wgc-err-' + name);
     var msg = errors[name] || '';
     if (err) err.textContent = msg;
     if (input) input.setAttribute('aria-invalid', msg ? 'true' : 'false');
-    if (msg && !firstBad) firstBad = input || root.querySelector('.wgc-seg [data-value]');
+    if (group) group.setAttribute('aria-invalid', msg ? 'true' : 'false');
+    if (msg && !firstBad) firstBad = input || (group && group.querySelector('[data-value]'));
   });
   if (firstBad && typeof firstBad.focus === 'function') firstBad.focus();
 }
@@ -197,15 +213,15 @@ export function mount(script) {
   tokens.refresh().catch(function () { /* retried on interaction + submit */ });
 
   var submissionId = null; // stable across retries so server dedupe holds
-  var bedrooms = '';       // segmented selection ('' = skipped)
+  var choice = { bedrooms: '', lead_type: '' }; // segmented selections ('' = none)
   var submitting = false;
 
-  function wireBedrooms(form) {
-    var group = form.querySelector('.wgc-seg');
+  function wireSeg(form, name) {
+    var group = form.querySelector('[data-seg="' + name + '"]');
     if (!group) return;
     var opts = Array.prototype.slice.call(group.querySelectorAll('[data-value]'));
     function select(el) {
-      bedrooms = el.getAttribute('data-value');
+      choice[name] = el.getAttribute('data-value');
       opts.forEach(function (o) {
         var on = o === el;
         o.setAttribute('aria-checked', on ? 'true' : 'false');
@@ -233,33 +249,47 @@ export function mount(script) {
     }
     var box = form.querySelector('#wgc-ebook');
     return {
-      zip: val('zip'), sqft: val('sqft'), bedrooms: bedrooms,
-      email: val('email'), ebook_opt_in: !!(box && box.checked),
+      zip: val('zip'), sqft: val('sqft'), bedrooms: choice.bedrooms,
+      name: val('name'), email: val('email'), phone: val('phone'), lead_type: choice.lead_type,
+      ebook_opt_in: !!(box && box.checked),
     };
   }
 
-  // Consent checkbox toggles the email reveal and email's required state. An
-  // un-check clears the field + its error so a stale value never submits.
+  // Consent checkbox toggles the contact reveal and its fields' required
+  // state. An un-check clears every contact field, the "I am a" choice and
+  // their errors, so a stale value never submits.
   function wireConsent(form) {
     var box = form.querySelector('#wgc-ebook');
     var reveal = form.querySelector('#wgc-ebook-reveal');
-    var email = form.querySelector('[name="email"]');
     if (!box || !reveal) return;
     box.addEventListener('change', function () {
       var on = box.checked;
       if (on) reveal.removeAttribute('hidden');
       else reveal.setAttribute('hidden', '');
       box.setAttribute('aria-expanded', on ? 'true' : 'false');
-      if (!email) return;
-      email.setAttribute('aria-required', on ? 'true' : 'false');
+      CONTACT_INPUTS.forEach(function (name) {
+        var input = form.querySelector('[name="' + name + '"]');
+        if (!input) return;
+        input.setAttribute('aria-required', on ? 'true' : 'false');
+        if (!on) {
+          input.value = '';
+          input.setAttribute('aria-invalid', 'false');
+        }
+      });
       if (on) {
-        email.focus();
-      } else {
-        email.value = '';
-        email.setAttribute('aria-invalid', 'false');
-        var err = form.querySelector('#wgc-err-email');
-        if (err) err.textContent = '';
+        var first = form.querySelector('[name="' + CONTACT_INPUTS[0] + '"]');
+        if (first) first.focus();
+        return;
       }
+      choice.lead_type = '';
+      Array.prototype.forEach.call(form.querySelectorAll('[data-seg="lead_type"] [data-value]'), function (o, i) {
+        o.setAttribute('aria-checked', 'false');
+        o.setAttribute('tabindex', i === 0 ? '0' : '-1');
+      });
+      CONTACT_INPUTS.concat(['lead_type']).forEach(function (name) {
+        var err = form.querySelector('#wgc-err-' + name);
+        if (err) err.textContent = '';
+      });
     });
   }
 
@@ -286,7 +316,8 @@ export function mount(script) {
     var btn = shadow.getElementById('wgc-submit');
     var status = shadow.getElementById('wgc-status');
 
-    wireBedrooms(form);
+    wireSeg(form, 'bedrooms');
+    wireSeg(form, 'lead_type');
     wireConsent(form);
     form.addEventListener('focusin', function () { tokens.ensureFresh(); });
 

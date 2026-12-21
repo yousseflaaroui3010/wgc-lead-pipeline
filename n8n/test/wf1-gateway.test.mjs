@@ -168,3 +168,33 @@ test('WF-1: send_guide defaults to true with consent and false without', () => {
   assert.equal(noOpt.payload.send_guide, false);
   assert.equal(noOpt.payload.email, '');
 });
+
+// Free-guide contact (Jon, 2026-12-21): name, phone and who they are travel
+// with the email, validated as widget/src/validate.js does.
+const direct = (body) => runNode(WF1, { json: { body, headers: { 'x-real-ip': '198.51.100.4', 'user-agent': 'UA' } }, env: { WGC_HMAC_SECRET: HMAC } }).out;
+
+test('WF-1: name, phone and lead type are carried (phone normalised to +1)', () => {
+  const out = direct(lead({ name: '  Jon   Westrom ', phone: '(817) 706-0688', lead_type: 'Owner' }));
+  assert.equal(out.bot, false);
+  assert.equal(out.payload.name, 'Jon Westrom');
+  assert.equal(out.payload.phone, '+18177060688');
+  assert.equal(out.payload.lead_type, 'owner');
+});
+
+test('WF-1: a widget cached from before (email only) is still accepted', () => {
+  const out = direct(lead());
+  assert.equal(out.bot, false);
+  assert.deepEqual([out.payload.name, out.payload.phone, out.payload.lead_type], ['', '', null]);
+});
+
+test('WF-1: a malformed name, phone or lead type is rejected', () => {
+  for (const bad of [{ name: 'https://spam.example' }, { phone: '12345' }, { phone: '+44 20 7946 0958' }, { lead_type: 'agent' }]) {
+    assert.equal(direct(lead(bad)).bot, true, JSON.stringify(bad));
+  }
+});
+
+test('WF-1: contact fields are dropped when the free-guide box is not ticked', () => {
+  const out = direct(lead({ ebook_opt_in: false, name: 'Jon Westrom', phone: '8177060688', lead_type: 'owner' }));
+  assert.equal(out.bot, false);
+  assert.deepEqual([out.payload.name, out.payload.email, out.payload.phone, out.payload.lead_type], ['', '', '', null]);
+});

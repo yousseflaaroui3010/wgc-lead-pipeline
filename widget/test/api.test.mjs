@@ -10,17 +10,18 @@ import {
   submitLead,
 } from '../src/api.js';
 
-// A validateAll() output for an opted-in visitor (no name/phone collected).
+// A validateAll() output for an opted-in visitor (free-guide section filled).
 const DATA = {
   zip: '76052', sqft: 1850, bedrooms: '3',
-  email: 'jon@westromgroup.com', ebook_opt_in: true,
+  name: 'Jon Westrom', email: 'jon@westromgroup.com', phone: '+18177060688', lead_type: 'owner',
+  ebook_opt_in: true,
 };
 const CTX = { submissionId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' };
 
 test('payload keeps the canonical field set', () => {
   const p = buildPayload(DATA, CTX);
   assert.deepEqual(Object.keys(p).sort(), [
-    'bedrooms', 'consent', 'ebook_opt_in', 'email', 'name',
+    'bedrooms', 'consent', 'ebook_opt_in', 'email', 'lead_type', 'name',
     'phone', 'sqft', 'submission_id', 'zip',
   ]);
   assert.equal(p.zip, '76052');
@@ -29,10 +30,18 @@ test('payload keeps the canonical field set', () => {
   assert.equal(p.submission_id, CTX.submissionId);
 });
 
-test('name and phone are no longer collected (empty strings, downstream-safe)', () => {
+test('opted in: name, phone and who they are travel with the email (Jon, 2026-12-21)', () => {
   const p = buildPayload(DATA, CTX);
+  assert.equal(p.name, 'Jon Westrom');
+  assert.equal(p.phone, '+18177060688');
+  assert.equal(p.lead_type, 'owner');
+});
+
+test('not opted in: no name, no phone, no lead type even if typed', () => {
+  const p = buildPayload(Object.assign({}, DATA, { ebook_opt_in: false }), CTX);
   assert.equal(p.name, '');
   assert.equal(p.phone, '');
+  assert.equal(p.lead_type, null);
 });
 
 test('opted in: email + explicit consent present; ip/ua are server-side only', () => {
@@ -41,7 +50,7 @@ test('opted in: email + explicit consent present; ip/ua are server-side only', (
   assert.equal(p.ebook_opt_in, true);
   assert.equal(p.consent.explicit, true);
   assert.equal(p.consent.text_version, CONSENT_TEXT_VERSION);
-  assert.equal(CONSENT_TEXT_VERSION, 'v3-explicit-2026-07-22');
+  assert.equal(CONSENT_TEXT_VERSION, 'v4-email-or-call-2026-12-21');
   assert.ok(!Number.isNaN(Date.parse(p.consent.ts)));
   assert.ok(!('ip' in p.consent), 'client must not self-report IP');
   assert.ok(!('ua' in p.consent), 'client must not self-report UA');

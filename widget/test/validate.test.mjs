@@ -9,9 +9,11 @@ import {
   validateSqft,
   validateBedrooms,
   validateAll,
+  validateLeadType,
+  LEAD_TYPES,
 } from '../src/validate.js';
 
-test('name: single field, 1-120 chars, trimmed', () => {
+test('name: single field, 2-120 chars, trimmed', () => {
   assert.equal(validateName('Ada Lovelace'), 'Ada Lovelace');
   assert.equal(validateName('  Jon '), 'Jon');
   assert.equal(validateName('x'.repeat(120)), 'x'.repeat(120));
@@ -76,18 +78,42 @@ test('validateAll: estimate-only (no consent) passes on zip + sqft, collects no 
   assert.equal(res.data.bedrooms, null);
   assert.equal(res.data.ebook_opt_in, false);
   assert.equal(res.data.email, null);
-  assert.ok(!('name' in res.data) && !('phone' in res.data), 'name/phone are no longer collected');
+  assert.equal(res.data.name, null);
+  assert.equal(res.data.phone, null);
+  assert.equal(res.data.lead_type, null);
 });
 
-test('validateAll: consent checked requires a valid email', () => {
-  const bad = validateAll({ zip: '76052', sqft: '1850', bedrooms: '3', ebook_opt_in: true, email: 'nope' });
-  assert.equal(bad.ok, false);
-  assert.deepEqual(Object.keys(bad.errors), ['email']);
+test('validateAll: the free-guide box requires name, email, phone and who they are', () => {
+  const empty = validateAll({ zip: '76052', sqft: '1850', bedrooms: '3', ebook_opt_in: true });
+  assert.equal(empty.ok, false);
+  assert.deepEqual(Object.keys(empty.errors).sort(), ['email', 'lead_type', 'name', 'phone']);
 
-  const good = validateAll({ zip: '76052', sqft: '1850', bedrooms: '3', ebook_opt_in: true, email: 'jon@westromgroup.com' });
+  const bad = validateAll({ zip: '76052', sqft: '1850', bedrooms: '3', ebook_opt_in: true, name: 'J', email: 'nope', phone: '12345', lead_type: 'landlord' });
+  assert.deepEqual(Object.keys(bad.errors).sort(), ['email', 'lead_type', 'name', 'phone']);
+
+  const good = validateAll({ zip: '76052', sqft: '1850', bedrooms: '3', ebook_opt_in: true, name: '  Jon   Westrom ', email: 'jon@westromgroup.com', phone: '(817) 706-0688', lead_type: 'Owner' });
   assert.equal(good.ok, true);
+  assert.equal(good.data.name, 'Jon Westrom');
   assert.equal(good.data.email, 'jon@westromgroup.com');
+  assert.equal(good.data.phone, '+18177060688');
+  assert.equal(good.data.lead_type, 'owner');
   assert.equal(good.data.ebook_opt_in, true);
+});
+
+test('validateName: a real name, never a link or an address', () => {
+  assert.equal(validateName('Ana'), 'Ana');
+  assert.equal(validateName('José Núñez'), 'José Núñez');
+  assert.equal(validateName('A'), null);
+  assert.equal(validateName('12345'), null);
+  assert.equal(validateName('visit https://spam.example'), null);
+  assert.equal(validateName('me@x.com'), null);
+});
+
+test('validateLeadType: owner, tenant, vendor or other only', () => {
+  for (const t of LEAD_TYPES) assert.equal(validateLeadType(t), t);
+  assert.equal(validateLeadType('VENDOR'), 'vendor');
+  assert.equal(validateLeadType('agent'), null);
+  assert.equal(validateLeadType(''), null);
 });
 
 test('validateAll: email is ignored (null) when the consent box is unchecked', () => {

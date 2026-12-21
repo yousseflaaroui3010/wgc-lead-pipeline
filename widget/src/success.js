@@ -28,7 +28,10 @@ export const STRINGS = {
   // Doubles as the EXPLICIT consent wording (see api.js CONSENT_TEXT_VERSION):
   // ticking this box both requests the guide and agrees to contact.
   ebookLabel:
-    'Send me the free guide "How To Hire The Best Property Manager." I agree Westrom Group may email me about my property.',
+    'Send me the free guide "How To Hire The Best Property Manager." I agree Westrom Group may email or call me about my property.',
+  // The free-guide section (Jon, 2026-12-21: "turn on the name and phone
+  // number"): who they are, so the team knows how to follow up.
+  roleLabel: 'I am a',
   ebookSent: 'Your free guide is on its way to your inbox.',
   receivedTitle: 'Request received',
   receivedBody:
